@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Image to PDF</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0d0d12;
+      color: #dde1e7;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 20px 60px;
+      gap: 16px;
+    }
+
+    h1 { font-size: 1.4rem; font-weight: 700; letter-spacing: -0.02em; }
+    .sub { font-size: 0.82rem; color: #666; margin-top: 2px; }
+
+    /* ── Drop zone ── */
+    #drop-zone {
+      width: 100%; max-width: 620px;
+      border: 2px dashed #2e2e3e;
+      border-radius: 14px;
+      padding: 52px 32px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color .15s, background .15s;
+      user-select: none;
+    }
+    #drop-zone.over { border-color: #6366f1; background: #13132b; }
+    #drop-zone .icon { font-size: 2.8rem; margin-bottom: 14px; }
+    #drop-zone .big { font-size: 1rem; font-weight: 600; margin-bottom: 6px; }
+    #drop-zone .hint { font-size: 0.82rem; color: #666; }
+
+    /* ── Settings grid ── */
+    .settings {
+      width: 100%; max-width: 620px;
+      background: #14141c;
+      border: 1px solid #1e1e2e;
+      border-radius: 12px;
+      padding: 20px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 20px;
+    }
+    .setting label {
+      display: block;
+      font-size: 0.7rem;
+      color: #666;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 8px;
+    }
+    .setting select {
+      width: 100%;
+      background: #1e1e2e;
+      color: #dde1e7;
+      border: 1px solid #2e2e3e;
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 0.85rem;
+      outline: none;
+      cursor: pointer;
+    }
+    .setting select:focus { border-color: #6366f1; }
+    .setting input[type=range] { width: 100%; accent-color: #6366f1; cursor: pointer; }
+    .setting .val { font-size: 0.92rem; font-weight: 700; color: #6366f1; margin-top: 4px; display: block; }
+
+    /* ── File list ── */
+    #file-list {
+      display: none;
+      width: 100%; max-width: 620px;
+      background: #14141c;
+      border: 1px solid #1e1e2e;
+      border-radius: 10px;
+      padding: 14px 18px;
+      font-size: 0.82rem;
+      color: #888;
+      line-height: 1.6;
+    }
+    #file-list strong { color: #dde1e7; }
+
+    /* ── Buttons ── */
+    #convert-btn, #download-btn {
+      width: 100%; max-width: 620px;
+      padding: 14px;
+      border: none;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity .15s, transform .1s;
+    }
+    #convert-btn:active, #download-btn:active { transform: scale(0.99); }
+    #convert-btn { background: #6366f1; color: #fff; }
+    #convert-btn:disabled { background: #1e1e2e; color: #444; cursor: default; transform: none; }
+    #convert-btn:not(:disabled):hover { opacity: 0.9; }
+    #download-btn { display: none; background: #22c55e; color: #fff; }
+    #download-btn:hover { opacity: 0.9; }
+
+    /* ── Progress ── */
+    #progress-wrap { display: none; width: 100%; max-width: 620px; }
+    .pbar-bg { background: #1e1e2e; border-radius: 6px; height: 7px; overflow: hidden; }
+    .pbar { height: 100%; background: linear-gradient(90deg, #6366f1, #818cf8); width: 0%; transition: width .25s ease; border-radius: 6px; }
+    #progress-label { font-size: 0.8rem; color: #888; margin-top: 8px; }
+
+    /* ── Worker badges ── */
+    #worker-viz {
+      display: none;
+      width: 100%; max-width: 620px;
+      display: none;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .wbadge {
+      flex: 1; min-width: 60px;
+      background: #1e1e2e;
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 0.7rem;
+      text-align: center;
+      color: #666;
+      border: 1px solid #2e2e3e;
+      transition: background .2s, color .2s;
+    }
+    .wbadge.active { background: #13132b; color: #818cf8; border-color: #6366f1; }
+    .wbadge.done   { background: #0d2e1a; color: #22c55e; border-color: #166534; }
+
+    /* ── Stats ── */
+    #stats {
+      width: 100%; max-width: 620px;
+      font-size: 0.78rem;
+      color: #555;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Image to PDF</h1>
+  <p class="sub">Client-side &bull; Multi-core Web Workers &bull; No upload &bull; No server</p>
+
+  <div id="drop-zone">
+    <div class="icon">&#128193;</div>
+    <p class="big">Drop images here</p>
+    <p class="hint">or click to browse &mdash; JPG, PNG, WEBP, BMP, GIF supported</p>
+    <input type="file" id="file-input" multiple accept="image/*" style="display:none">
+  </div>
+
+  <div class="settings">
+    <div class="setting">
+      <label>Quality</label>
+      <input type="range" id="quality" min="20" max="100" value="85" step="5">
+      <span class="val" id="quality-val">85%</span>
+    </div>
+    <div class="setting">
+      <label>Max Width</label>
+      <select id="max-width">
+        <option value="0">Full Size</option>
+        <option value="1600">1600 px</option>
+        <option value="1400" selected>1400 px</option>
+        <option value="1200">1200 px</option>
+        <option value="1024">1024 px</option>
+        <option value="800">800 px</option>
+        <option value="600">600 px</option>
+      </select>
+    </div>
+    <div class="setting">
+      <label>DPI (print)</label>
+      <select id="dpi">
+        <option value="72">72 &mdash; screen</option>
+        <option value="96">96 &mdash; web</option>
+        <option value="150" selected>150 &mdash; balanced</option>
+        <option value="300">300 &mdash; print</option>
+      </select>
+    </div>
+    <div class="setting">
+      <label>Workers</label>
+      <select id="workers">
+        <option value="0" selected>Auto (all cores)</option>
+        <option value="1">1</option>
+        <option value="2">2</option>
+        <option value="4">4</option>
+        <option value="8">8</option>
+      </select>
+      <span class="val" id="core-count"></span>
+    </div>
+  </div>
+
+  <div id="file-list"></div>
+
+  <button id="convert-btn" disabled>Select images first</button>
+
+  <div id="progress-wrap">
+    <div class="pbar-bg"><div class="pbar" id="progress-bar"></div></div>
+    <div id="progress-label">Preparing...</div>
+  </div>
+
+  <div id="worker-viz"></div>
+
+  <button id="download-btn">&#11123; Download PDF</button>
+  <div id="stats"></div>
+
+  <!-- pdf-lib loaded from CDN, used by both main thread and workers -->
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script>
+  // ============================================================
+  // WORKER SOURCE — embedded as string, instantiated via Blob URL
+  // Each worker: decodes images with OffscreenCanvas (GPU-assisted),
+  // compresses to JPEG, returns raw JPEG bytes + dimensions.
+  // pdf-lib page assembly happens on the main thread to keep
+  // workers lean and progress reporting accurate.
+  // ============================================================
+  const WORKER_SRC = `
+self.onmessage = async function({ data }) {
+  const { tasks, quality, maxWidth, workerId } = data;
+  // tasks: [{ index, buffer }]
+
+  const results = [];
+
+  for (let i = 0; i < tasks.length; i++) {
+    const { index, buffer } = tasks[i];
+
+    try {
+      const blob   = new Blob([buffer]);
+      const bitmap = await createImageBitmap(blob);
+
+      let w = bitmap.width, h = bitmap.height;
+      if (maxWidth > 0 && w > maxWidth) {
+        h = Math.round(h * maxWidth / w);
+        w = maxWidth;
+      }
+
+      // OffscreenCanvas: GPU-accelerated decode + resize + EXIF strip
+      const canvas = new OffscreenCanvas(w, h);
+      const ctx    = canvas.getContext('2d');
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      bitmap.close();
+
+      const jpegBlob = await canvas.convertToBlob({
+        type: 'image/jpeg',
+        quality: quality / 100
+      });
+      const jpegBytes = new Uint8Array(await jpegBlob.arrayBuffer());
+
+      results.push({ index, jpegBytes, w, h });
+
+    } catch (err) {
+      console.error('[Worker ' + workerId + '] failed on image', index, err.message);
+      results.push({ index, error: err.message });
+    }
+
+    // progress tick after each image
+    self.postMessage({ type: 'tick', workerId, done: i + 1, total: tasks.length });
+  }
+
+  self.postMessage({ type: 'done', workerId, results });
+};
+  `;
+
+  // ============================================================
+  // MAIN THREAD
+  // ============================================================
+  const cpuCores = navigator.hardwareConcurrency || 4;
+
+  // DOM refs
+  const dropZone      = document.getElementById('drop-zone');
+  const fileInput     = document.getElementById('file-input');
+  const fileList      = document.getElementById('file-list');
+  const convertBtn    = document.getElementById('convert-btn');
+  const progressWrap  = document.getElementById('progress-wrap');
+  const progressBar   = document.getElementById('progress-bar');
+  const progressLabel = document.getElementById('progress-label');
+  const workerViz     = document.getElementById('worker-viz');
+  const downloadBtn   = document.getElementById('download-btn');
+  const statsEl       = document.getElementById('stats');
+  const qualityInput  = document.getElementById('quality');
+  const qualityValEl  = document.getElementById('quality-val');
+  const coreCountEl   = document.getElementById('core-count');
+
+  coreCountEl.textContent = cpuCores + ' detected';
+  qualityInput.addEventListener('input', () => {
+    qualityValEl.textContent = qualityInput.value + '%';
+  });
+
+  // ── Drag & drop / file select ────────────────────────────────
+  let selectedFiles  = [];
+  let resultPdfBytes = null;
+
+  dropZone.addEventListener('click',     () => fileInput.click());
+  dropZone.addEventListener('dragover',  e  => { e.preventDefault(); dropZone.classList.add('over'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('over'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('over');
+    handleFiles([...e.dataTransfer.files].filter(f => f.type.startsWith('image/')));
+  });
+  fileInput.addEventListener('change', () => handleFiles([...fileInput.files]));
+
+  function handleFiles(files) {
+    selectedFiles  = files.sort((a, b) => a.name.localeCompare(b.name));
+    resultPdfBytes = null;
+    downloadBtn.style.display = 'none';
+    statsEl.textContent       = '';
+    progressWrap.style.display = 'none';
+    workerViz.style.display    = 'none';
+
+    if (!selectedFiles.length) return;
+
+    const totalMB = (selectedFiles.reduce((s, f) => s + f.size, 0) / 1024 / 1024).toFixed(1);
+    fileList.style.display = 'block';
+    fileList.innerHTML =
+      `<strong>${selectedFiles.length} images selected</strong> &mdash; ${totalMB} MB total<br>` +
+      selectedFiles.slice(0, 6).map(f => f.name).join(', ') +
+      (selectedFiles.length > 6 ? ` &hellip; +${selectedFiles.length - 6} more` : '');
+
+    convertBtn.disabled  = false;
+    convertBtn.textContent = `Convert ${selectedFiles.length} images \u2192 PDF`;
+  }
+
+  // ── Convert ──────────────────────────────────────────────────
+  convertBtn.addEventListener('click', async () => {
+    if (!selectedFiles.length) return;
+
+    const quality   = parseInt(qualityInput.value);
+    const maxWidth  = parseInt(document.getElementById('max-width').value);
+    const dpi       = parseInt(document.getElementById('dpi').value);
+    const wSel      = parseInt(document.getElementById('workers').value);
+    const numWorkers = wSel === 0 ? cpuCores : wSel;
+
+    // Reset UI
+    convertBtn.disabled        = true;
+    downloadBtn.style.display  = 'none';
+    progressWrap.style.display = 'block';
+    progressBar.style.width    = '0%';
+    statsEl.textContent        = '';
+    resultPdfBytes             = null;
+
+    const t0 = performance.now();
+
+    try {
+      // 1. Read all files as ArrayBuffers in parallel
+      progressLabel.textContent = 'Reading files from disk...';
+      const buffers = await Promise.all(selectedFiles.map(f => f.arrayBuffer()));
+
+      // 2. Build worker badges UI
+      const activeBadges = Math.min(numWorkers, selectedFiles.length);
+      workerViz.style.display = 'flex';
+      workerViz.innerHTML = '';
+      const badges = Array.from({ length: activeBadges }, (_, i) => {
+        const b = document.createElement('div');
+        b.className = 'wbadge';
+        b.id = `badge-${i}`;
+        b.textContent = `W${i + 1}: 0%`;
+        workerViz.appendChild(b);
+        return b;
+      });
+
+      // 3. Distribute images round-robin across workers
+      const n      = selectedFiles.length;
+      const chunks = Array.from({ length: numWorkers }, () => []);
+      buffers.forEach((buf, i) => chunks[i % numWorkers].push({ index: i, buffer: buf }));
+
+      // 4. Track progress
+      const workerDone = new Array(numWorkers).fill(0);
+
+      function onTick(workerId, done, total) {
+        workerDone[workerId] = done;
+        if (badges[workerId]) {
+          const pct = Math.round((done / total) * 100);
+          badges[workerId].className = 'wbadge active';
+          badges[workerId].textContent = `W${workerId + 1}: ${pct}%`;
+        }
+        const totalDone = workerDone.reduce((a, b) => a + b, 0);
+        const pct = Math.round((totalDone / n) * 100);
+        progressBar.style.width    = Math.min(pct * 0.9, 90) + '%'; // reserve 10% for PDF build
+        progressLabel.textContent  = `Processing images... ${totalDone}/${n} (${pct}%) across ${numWorkers} workers`;
+      }
+
+      // 5. Launch workers, collect results
+      const workerBlobUrl = URL.createObjectURL(
+        new Blob([WORKER_SRC], { type: 'application/javascript' })
+      );
+
+      const allResults = await new Promise((resolve, reject) => {
+        const resultMap = new Array(numWorkers);
+        let finished    = 0;
+
+        chunks.forEach((chunk, wid) => {
+          if (!chunk.length) {
+            resultMap[wid] = [];
+            if (++finished === numWorkers) resolve(resultMap);
+            return;
+          }
+
+          const w       = new Worker(workerBlobUrl);
+          const bufList = chunk.map(t => t.buffer); // transferable list
+
+          w.onmessage = ({ data }) => {
+            if (data.type === 'tick') {
+              onTick(wid, data.done, data.total);
+            } else if (data.type === 'done') {
+              if (badges[wid]) {
+                badges[wid].className   = 'wbadge done';
+                badges[wid].textContent = `W${wid + 1}: done`;
+              }
+              resultMap[wid] = data.results;
+              w.terminate();
+              if (++finished === numWorkers) resolve(resultMap);
+            }
+          };
+          w.onerror = (e) => reject(new Error(e.message));
+
+          // Transfer ArrayBuffers (zero-copy — no cloning)
+          w.postMessage({ tasks: chunk, quality, maxWidth, workerId: wid }, bufList);
+        });
+      });
+
+      URL.revokeObjectURL(workerBlobUrl);
+
+      // 6. Assemble PDF on main thread — pages in original order
+      progressLabel.textContent = 'Building PDF...';
+      progressBar.style.width   = '92%';
+
+      const pages = allResults.flat().filter(r => !r.error).sort((a, b) => a.index - b.index);
+
+      const { PDFDocument } = PDFLib;
+      const pdfDoc = await PDFDocument.create();
+
+      // Page size: convert pixels to PDF points using chosen DPI
+      // PDF points = (pixels / dpi) * 72
+      for (const page of pages) {
+        const ptsW = (page.w / dpi) * 72;
+        const ptsH = (page.h / dpi) * 72;
+        const img  = await pdfDoc.embedJpg(page.jpegBytes);
+        const pg   = pdfDoc.addPage([ptsW, ptsH]);
+        pg.drawImage(img, { x: 0, y: 0, width: ptsW, height: ptsH });
+      }
+
+      resultPdfBytes = await pdfDoc.save();
+
+      // 7. Done
+      const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+      const mb      = (resultPdfBytes.byteLength / 1024 / 1024).toFixed(1);
+
+      progressBar.style.width   = '100%';
+      progressLabel.textContent = `Done — ${pages.length} pages, ${mb} MB in ${elapsed}s`;
+
+      statsEl.textContent =
+        `Workers: ${numWorkers} | Quality: ${quality}% | ` +
+        `Max width: ${maxWidth > 0 ? maxWidth + 'px' : 'full'} | ` +
+        `DPI: ${dpi} | Size: ${mb} MB | Time: ${elapsed}s`;
+
+      downloadBtn.style.display  = 'block';
+      convertBtn.disabled        = false;
+      convertBtn.textContent     = `Convert again`;
+
+    } catch (err) {
+      progressLabel.textContent = 'Error: ' + err.message;
+      console.error(err);
+      convertBtn.disabled    = false;
+      convertBtn.textContent = 'Retry';
+    }
+  });
+
+  // ── Download ─────────────────────────────────────────────────
+  downloadBtn.addEventListener('click', () => {
+    if (!resultPdfBytes) return;
+    const quality  = qualityInput.value;
+    const maxWidth = document.getElementById('max-width').value;
+    const dpi      = document.getElementById('dpi').value;
+    const name     = `output_dpi${dpi}_q${quality}${maxWidth > 0 ? '_' + maxWidth + 'px' : ''}.pdf`;
+    const blob = new Blob([resultPdfBytes], { type: 'application/pdf' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href     = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  });
+  </script>
+</body>
+</html>

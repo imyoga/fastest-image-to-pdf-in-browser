@@ -1,0 +1,10 @@
+{
+  "output_dir": "./output",
+  "workers": "auto",
+  "image_extensions": [".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif", ".webp", ".gif"],
+  "merge": false,
+  "dpi": 300,
+  "jpeg_quality": 95,
+  "page_size": null,
+  "verbose": true
+}
